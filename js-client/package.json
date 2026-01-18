@@ -1,0 +1,16 @@
+{
+  "name": "js-client",
+  "version": "1.0.0",
+  "description": "simple websocket client for testing",
+  "main": "websocket-client.js",
+  "type": "module",
+  "scripts": {},
+  "keywords": [
+    "ws"
+  ],
+  "author": "Tangtang Zhou",
+  "license": "ISC",
+  "dependencies": {
+    "ws": "^8.19.0"
+  }
+}

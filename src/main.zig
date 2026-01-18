@@ -1,6 +1,7 @@
 const std = @import("std");
 const posix = std.posix;
 const websocket_zig = @import("websocket_zig");
+const ws = websocket_zig.ws;
 
 const WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 
@@ -145,74 +146,11 @@ fn handshake_handler(alloc: std.mem.Allocator, socket: posix.socket_t) !void {
 
     try write_ws_accept_response(&writer.interface, sec_ws_accept);
 
-    handle_ws(alloc, reader_int) catch |e| {
+    ws.handle_ws(alloc, reader_int, &writer.interface) catch |e| {
         std.debug.print("Error while handling websocket {any}\n", .{e});
     };
     std.debug.print("Closing websocket connection...\n", .{});
 }
-
-fn handle_ws(alloc: std.mem.Allocator, reader: *std.io.Reader) !void {
-    while (true) {
-        std.debug.print("Waiting for WS frame\n", .{});
-        const b1 = try reader.takeByte();
-        const b2 = try reader.takeByte();
-        const frame: WebSocketFrame = .{
-            .fin = @intCast((b1 >> 7) & 1),
-            .rsv1 = @intCast((b1 >> 6) & 1),
-            .rsv2 = @intCast((b1 >> 5) & 1),
-            .rsv3 = @intCast((b1 >> 4) & 1),
-            .opcode = @intCast((b1 & 0b1111)),
-            .mask = @intCast(b2 >> 7),
-            .len = @intCast(b2 & 0b1111111)
-        };
-
-        std.debug.print("FRAME\n", .{});
-        std.debug.print("FIN: {d}, RSV1: {d}, RSV2: {d} RSV3: {d}\n", .{frame.fin, frame.rsv1, frame.rsv2, frame.rsv3});
-        std.debug.print("OPCODE: {d}\n", .{frame.opcode});
-        std.debug.print("MASK: {d}\n", .{frame.mask});
-        std.debug.print("LEN: {d}\n", .{frame.len});
-
-        var payload_len: u64 = frame.len;
-        if (payload_len == 126) {
-            payload_len = try reader.takeInt(u16, .little);
-        } else if (payload_len == 127) {
-            payload_len = try reader.takeInt(u64, .little);
-        }
-
-        var mask: ?[]u8 = null;
-        if (frame.mask == 1) {
-            mask = try reader.take(4);
-        }
-
-        const payload_orig = try reader.take(payload_len);
-        var payload = try alloc.dupe(u8, payload_orig);
-        defer alloc.free(payload);
-        if (mask) |mask_val| {
-            for (0..payload.len) |i| {
-                const j = @mod(i, 4);
-                payload[i] = payload[i] ^ mask_val[j];
-            }
-        }
-
-        std.debug.print("PAYLOAD_LEN: {d}\n", .{payload_len});
-        std.debug.print("PAYLOAD: {s}\n", .{payload});
-
-        if (frame.fin == 0) {
-            // TODO: handle multi fragments
-            unreachable;
-        }
-    }
-}
-
-const WebSocketFrame = packed struct {
-    fin: u1,
-    rsv1: u1,
-    rsv2: u1,
-    rsv3: u1,
-    opcode: u4,
-    mask: u1,
-    len: u7,
-};
 
 const HttpStartLine = struct { method: []const u8, target: []const u8, protocol: HttpProtocols };
 const HttpHeader = struct { key: []const u8, value: []const u8 };
