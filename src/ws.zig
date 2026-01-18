@@ -51,27 +51,28 @@ pub fn handle_ws(alloc: std.mem.Allocator, reader: *std.io.Reader, writer: *std.
         }
 
         switch (frame.opcode) {
-            0 => {
+            0x0 => {
                 std.debug.print("Continuation frame\n", .{});
             },
-            1 => {
+            0x1 => {
                 std.debug.print("Text: {s}\n", .{payload});
+                try handle_message(writer, payload);
             },
-            2 => {
+            0x2 => {
                 std.debug.print("Binary frame: [", .{});
                 for (payload) |byte| {
                     std.debug.print("{d},", .{byte});
                 }
                 std.debug.print("]\n", .{});
             },
-            3...7 => {
+            0x3...0x7 => {
                 std.debug.print("Non control frame undefined ({d})\n", .{frame.opcode});
             },
-            8 => {
+            0x8 => {
                 std.debug.print("Close frame\n", .{});
                 break :ws_loop;
             },
-            9 => {
+            0x9 => {
                 std.debug.print("Ping\n", .{});
                 try handle_ping(writer, payload);
             },
@@ -99,6 +100,34 @@ fn handle_ping(writer: *std.io.Writer, app_data: []u8) !void {
         .rsv2 = 0,
         .rsv3 = 0,
         .opcode = 0xA,
+        .mask = 0,
+        .len = @intCast(len)
+    };
+    try writer.writeStruct(frame, .big);
+    if (len == 126) {
+        try writer.writeInt(u16, @intCast(app_data.len), .little);
+    } else if (len == 127) {
+        try writer.writeInt(u64, app_data.len, .little);
+    }
+    // NOTE: no mask
+    _ = try writer.write(app_data);
+    try writer.flush();
+}
+
+fn handle_message(writer: *std.io.Writer, app_data: []u8) !void {
+    std.debug.print("Sending back same message\n", .{});
+    const len = switch (app_data.len) {
+        0...125 => app_data.len,
+        126...65536 => 126,
+        else => 127
+    };
+    // PONG
+    const frame: WebSocketFrame = .{
+        .fin = 1,
+        .rsv1 = 0,
+        .rsv2 = 0,
+        .rsv3 = 0,
+        .opcode = 0x1,
         .mask = 0,
         .len = @intCast(len)
     };
