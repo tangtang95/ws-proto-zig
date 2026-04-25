@@ -10,7 +10,7 @@ const WebSocketFrame = packed struct {
     fin: u1, // MSB bit 0 of the frame
 };
 
-pub fn handle_ws(alloc: std.mem.Allocator, reader: *std.io.Reader, writer: *std.io.Writer) !void {
+pub fn handle_ws(alloc: std.mem.Allocator, reader: *std.Io.Reader, writer: *std.Io.Writer) !void {
     ws_loop: while (true) {
         std.debug.print("Waiting for WS frame\n", .{});
         const frame: WebSocketFrame = try reader.takeStruct(WebSocketFrame, .big);
@@ -86,7 +86,7 @@ pub fn handle_ws(alloc: std.mem.Allocator, reader: *std.io.Reader, writer: *std.
     }
 }
 
-fn handle_ping(writer: *std.io.Writer, app_data: []u8) !void {
+fn handle_ping(writer: *std.Io.Writer, app_data: []u8) !void {
     std.debug.print("Sending Pong\n", .{});
     const len = switch (app_data.len) {
         0...125 => app_data.len,
@@ -114,7 +114,7 @@ fn handle_ping(writer: *std.io.Writer, app_data: []u8) !void {
     try writer.flush();
 }
 
-fn handle_message(writer: *std.io.Writer, app_data: []u8) !void {
+fn handle_message(writer: *std.Io.Writer, app_data: []u8) !void {
     std.debug.print("Sending back same message\n", .{});
     const len = switch (app_data.len) {
         0...125 => app_data.len,

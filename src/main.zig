@@ -5,27 +5,24 @@ const ws = websocket_zig.ws;
 
 const WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 
-pub fn main() !void {
+pub fn main(init: std.process.Init) !void {
+    const io = init.io;
     const allocator = std.heap.page_allocator;
 
     const port = 3000;
-    const address = try std.net.Address.parseIp("127.0.0.1", port);
-    const listener = try posix.socket(address.any.family, posix.SOCK.STREAM, posix.IPPROTO.TCP);
-    defer posix.close(listener);
-
-    try posix.setsockopt(listener, posix.SOL.SOCKET, posix.SO.REUSEADDR, &std.mem.toBytes(@as(c_int, 1)));
-    try posix.bind(listener, &address.any, address.getOsSockLen());
-    try posix.listen(listener, 128);
+    const address = try std.Io.net.IpAddress.parse("127.0.0.1", port);
+    var server = try address.listen(io, .{});
+    defer server.deinit(io);
 
     std.debug.print("Web socket server listening to port {d}...\n", .{port});
 
     while (true) {
-        const socket = posix.accept(listener, null, null, 0) catch |e| {
+        const socket = server.accept(io) catch |e| {
             std.debug.print("failed to accept connection {any}\n", .{e});
             continue;
         };
 
-        const thread = std.Thread.spawn(.{ .allocator = allocator }, handshake_handler, .{ allocator, socket }) catch |e| {
+        const thread = std.Thread.spawn(.{ .allocator = allocator }, handshake_handler, .{ allocator, io, socket }) catch |e| {
             std.debug.print("failed to spawn handshake handler thread {any}\n", .{e});
             continue;
         };
@@ -33,15 +30,14 @@ pub fn main() !void {
     }
 }
 
-fn handshake_handler(alloc: std.mem.Allocator, socket: posix.socket_t) !void {
-    const stream: std.net.Stream = .{ .handle = socket };
-    defer posix.close(socket);
+fn handshake_handler(alloc: std.mem.Allocator, io: std.Io, stream: std.Io.net.Stream) !void {
+    defer stream.close(io);
 
     var read_buffer: [4096]u8 = undefined;
     var write_buffer: [4096]u8 = undefined;
-    var reader = stream.reader(&read_buffer);
-    var writer = stream.writer(&write_buffer);
-    const reader_int = &reader.file_reader.interface;
+    var reader = stream.reader(io, &read_buffer);
+    var writer = stream.writer(io, &write_buffer);
+    const reader_int = &reader.interface;
 
     while (std.mem.indexOf(u8, reader_int.buffer[0..reader_int.end], "\r\n\r\n") == null) {
         try reader_int.fillMore();
@@ -187,7 +183,7 @@ fn parse_header(line: []const u8) !HttpHeader {
     return .{ .key = key, .value = value };
 }
 
-fn write_response(writer: *std.io.Writer, http_status: []const u8, http_status_desc: []const u8) !void {
+fn write_response(writer: *std.Io.Writer, http_status: []const u8, http_status_desc: []const u8) !void {
     std.debug.print("Sending HTTP response with status {s} {s}\n", .{ http_status, http_status_desc });
 
     _ = try writer.write("HTTP/1.1 ");
@@ -203,7 +199,7 @@ fn write_response(writer: *std.io.Writer, http_status: []const u8, http_status_d
     try writer.flush();
 }
 
-fn write_ws_accept_response(writer: *std.io.Writer, sec_ws_accept: []const u8) !void {
+fn write_ws_accept_response(writer: *std.Io.Writer, sec_ws_accept: []const u8) !void {
     std.debug.print("Sending HTTP response 101 Switching Protocols with Sec-WebSocket-Accept '{s}'\n", .{sec_ws_accept});
 
     _ = try writer.write("HTTP/1.1 101 Switching Protocols\r\n");
